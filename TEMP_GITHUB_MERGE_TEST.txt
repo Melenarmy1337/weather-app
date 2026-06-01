@@ -1,0 +1,2 @@
+Temporary GitHub merge test file.
+This file is intentionally added and removed again to verify commit, push, and merge flow.
