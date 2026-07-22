@@ -20,7 +20,7 @@ Das Projekt ist so vorbereitet, dass ein frischer Clone mit lokaler `.env` über
 Repository klonen:
 
 ```sh
-git clone https://github.com/peterschmid04/weather-app.git
+git clone https://github.com/Melenarmy1337/weather-app.git
 cd weather-app
 ```
 
@@ -72,6 +72,24 @@ Wenn `.env` bereits existiert, fragen die Startdateien nichts ab und starten dir
 ```sh
 docker compose up -d
 ```
+
+Wenn du Werte in `.env` änderst, zum Beispiel Auth0-, Datenbank- oder ngrok-Werte, starte den Stack danach einmal neu:
+
+```sh
+docker compose down
+docker compose up -d
+```
+
+`docker compose down` entfernt Container und Netzwerk, lässt die benannten Volumes mit den PostgreSQL-Daten aber bestehen. `docker compose down -v` löscht zusätzlich diese Volumes und damit die lokale Datenbank. Verwende `down -v` deshalb nur bei einem ausdrücklich gewünschten Neuanfang.
+
+Zur Kontrolle des Starts:
+
+```sh
+docker compose ps
+docker compose logs --tail=100 frontend backend
+```
+
+Der erste Frontend-Start kann wegen `npm ci` länger dauern. Das ist noch kein Auth0-Fehler.
 
 Wenn keine `.env` existiert, schreiben die Scripts deine eingegebenen Werte direkt in die lokale `.env`. Es gibt keine blockierende Platzhalter- oder Formatprüfung mehr. Neue `.env`-Dateien werden atomar geschrieben: erst `.env.tmp`, danach Rename zu `.env`. Wird später doch eine bestehende `.env` überschrieben, wird vorher eine `.env.backup.<datum>` erstellt.
 
@@ -260,6 +278,8 @@ Wichtig:
 - Provider-Secrets für Google, Apple, Facebook und GitHub gehören in Auth0, nicht in `.env`.
 - `.env.example` enthält nur Platzhalter.
 
+Die Werte in einer Auth0-Fehler-URL sind nicht automatisch Geheimnisse. Eine Client-ID und die Audience `https://weather-api` sind öffentliche Kennungen. Der `state`-Wert ist ein kurzlebiger Sicherheitswert gegen gefälschte Login-Antworten. Ein `client_secret`, ein Access Token, ein ID Token, ein API-Key oder ein Passwort gehört niemals in eine URL oder in die Dokumentation.
+
 ## Auth0 Setup
 
 Auth0 verwaltet Login, Registrierung, Passwort-Hashing, Salt, Social Login und Token-Ausstellung. Unsere Datenbank speichert keine Passwörter.
@@ -331,7 +351,22 @@ Beispiel:
 AUTH0_AUDIENCE=https://weather-api
 ```
 
-### 3. Auth0 Werte für `.env`
+### 3. API-Zugriff der Application
+
+Wenn bei der Anmeldung der Fehler `Client is not authorized to access resource server https://weather-api` erscheint, fehlt der Anwendung die Freigabe für diese API. Das ist kein Docker- oder Passwortfehler.
+
+Bei einer API mit `User-Delegated Access = Per-app authorization` im Auth0 Dashboard:
+
+1. `Applications -> APIs -> Weather API` öffnen.
+2. Zum Tab `Application Access` wechseln.
+3. Bei `Weather App` `Edit` auswählen.
+4. Unter `User-Delegated Access` `Grant Access` wählen.
+5. Mindestens `read:weather` freigeben. Zusätzlich dürfen die für die Anwendung vorgesehenen Regions-Permissions `region:eu` oder `region:all` freigegeben werden.
+6. Speichern.
+
+`Client Access` betrifft den Machine-to-Machine- beziehungsweise Client-Credentials-Flow. Für den normalen Login der React-SPA muss dort nichts geändert werden.
+
+### 4. Auth0 Werte für `.env`
 
 Diese Werte aus Auth0 übernehmen:
 
@@ -346,7 +381,7 @@ AUTH0_CLIENT_ID=deine-spa-client-id
 Wert automatisch auf `https://weather-api`; in Auth0 muss die API deshalb genau
 diesen Identifier haben.
 
-### 4. Login-Methoden aktivieren
+### 5. Login-Methoden aktivieren
 
 Benutzername/Passwort:
 
@@ -399,9 +434,11 @@ Client ID und das Google Client Secret eintragen und die Weather-App im Tab
 `Applications` aktivieren. Wenn Google, Apple, Facebook und GitHub bei dir schon
 in Auth0 funktionieren, musst du im Projekt nichts zusätzlich dafür eintragen.
 
+Wenn Auth0 bei Apple, Facebook oder GitHub den Fehler `the connection is not enabled` meldet, ist die Verbindung vorhanden, aber für die `Weather App` nicht aktiviert. Öffne die jeweilige Verbindung unter `Authentication -> Social`, wechsle zum Tab `Applications`, aktiviere `Weather App` und speichere. Danach den Login neu starten.
+
 Das Projekt nutzt im Frontend die Auth0 React SDK. Diese nutzt für SPAs den Authorization Code Flow mit PKCE. Das Backend validiert danach das JWT als `Authorization: Bearer <token>` mit ASP.NET Core JWT Bearer Authentication.
 
-### 5. Auth0 Rollen und Permissions
+### 6. Auth0 Rollen und Permissions
 
 Für die aktuelle Anwendung ist Auth0 für Identität, Login und globale Berechtigungen zuständig. Das Backend liest die Auth0-Permissions aus dem JWT und prüft sie in `RegionAuthorization`.
 
@@ -415,7 +452,7 @@ Wichtig im Auth0 Dashboard:
 
 1. Bei `Applications -> APIs -> Weather API` RBAC aktivieren.
 2. `Add Permissions in the Access Token` aktivieren.
-3. Permissions in der API anlegen, z. B. `region:all` und `region:eu`.
+3. Permissions in der API anlegen, mindestens `read:weather` sowie je nach gewünschtem Zugriff `region:all` und `region:eu`.
 4. Rollen anlegen und die Permissions zuweisen.
 5. Nutzer den Rollen zuordnen.
 
@@ -425,6 +462,22 @@ Codebezug:
 - `region:all` erlaubt alle Länder.
 - `region:eu` erlaubt Länder aus der Europa-Liste.
 - Ohne Permission ist Deutschland (`DE`) als Standardzugriff erlaubt.
+
+#### Regionsrechte für einen konkreten Benutzer
+
+Für einen schnellen Test kann ein Auth0-Administrator die Berechtigung direkt vergeben:
+
+1. `User Management -> Users` öffnen und den tatsächlich verwendeten Benutzer auswählen.
+2. Zum Tab `Permissions` wechseln und `Assign Permissions` öffnen.
+3. Die API `https://weather-api` auswählen.
+4. `region:eu` für Europa oder `region:all` für weltweit hinzufügen.
+5. Vollständig abmelden und wieder anmelden, damit ein neues Access Token ausgestellt wird.
+
+Für mehrere Benutzer ist ein Rollenmodell übersichtlicher. Dazu unter `User Management -> Roles` eine Rolle anlegen, im Tab `Permissions` die Regions-Permission hinzufügen und die Rolle anschließend dem Benutzer im Tab `Roles` zuweisen.
+
+`region:de` wird vom aktuellen Backend nicht zusätzlich ausgewertet. Deutschland ist ohne Regions-Permission bereits der Standard. Die unbenutzte API-Permission kann unter `Applications -> APIs -> Weather API -> Permissions` gelöscht werden. Falls sie noch an Rollen oder Benutzer vergeben ist, entferne sie dort ebenfalls.
+
+Wenn du dich mit verschiedenen Identitätsanbietern anmeldest, können dafür getrennte Auth0-Benutzerprofile existieren. Dann muss die Berechtigung am Profil der jeweiligen Anmeldemethode gesetzt werden.
 
 ## OpenWeatherMap Setup
 
@@ -763,9 +816,8 @@ Umgesetzt:
 - Ohne Permission gilt Standardzugriff Deutschland.
 - `region:eu` erlaubt europäische Länder.
 - `region:all` erlaubt alle Länder.
-- Das Frontend zeigt den aktiven Zugriff und die Rollen transparent an.
 
-Wichtig: Rollen und Permissions werden weiterhin im Auth0 Dashboard verwaltet. Die App zeigt und nutzt diese Werte, speichert aber keine eigene Rollenverwaltung.
+Wichtig: Rollen und Permissions werden weiterhin im Auth0 Dashboard verwaltet. Das Backend liest und nutzt diese Werte. Der Endpunkt `/access` kann sie zurückgeben, die App speichert aber keine eigene Rollenverwaltung.
 
 ## Frontend-Funktionen
 
@@ -781,7 +833,7 @@ Wichtig: Rollen und Permissions werden weiterhin im Auth0 Dashboard verwaltet. D
 - Wetterstationen per E-Mail an andere Auth0-Nutzer freigeben.
 - Geteilte Wetterstationen annehmen oder löschen.
 - Messwerte für freigegebene Stationen eintragen, wenn die Freigabe das erlaubt.
-- Region- und Rollenübersicht aus dem Auth0-Token anzeigen.
+- Regionenschutz wird serverseitig aus dem Auth0-Token geprüft.
 - Farbthemes, die pro Nutzer in PostgreSQL gespeichert werden.
 - Deutsche Oberfläche.
 - Fehleranzeigen für 401, 403, 404, 409, 429 und 500.
@@ -838,6 +890,8 @@ docker compose down
 docker compose up -d
 ```
 
+Dieser Neustart liest die aktuelle `.env` erneut ein und erhält die benannten Volumes. Für einen Neustart mit Datenverlust muss der zweite Befehl bewusst durch `docker compose down -v` ersetzt werden.
+
 Kompletter Neustart mit leerer Datenbank:
 
 ```sh
@@ -869,7 +923,10 @@ Der Projektordner bleibt dadurch sauber und bekommt keine riesigen generierten O
 - Auth0 Application Settings: https://auth0.com/docs/get-started/applications/application-settings
 - Auth0 React SDK: https://auth0.com/docs/libraries/auth0-react
 - Auth0 Authorization Code Flow with PKCE: https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce
+- Auth0 API Access Policies: https://auth0.com/docs/get-started/apis/api-access-policies-for-applications
+- Auth0 Application Connections: https://auth0.com/docs/get-started/applications/update-application-connections
 - Auth0 RBAC for APIs: https://auth0.com/docs/manage-users/access-control/configure-core-rbac/enable-role-based-access-control-for-apis
+- Auth0 User Permissions: https://auth0.com/docs/manage-users/access-control/configure-core-rbac/rbac-users/assign-permissions-to-users
 - Auth0 Organizations: https://auth0.com/docs/organizations
 - Auth0 Organization Invitations: https://auth0.com/docs/organizations/invite-members
 - OpenWeatherMap API: https://openweathermap.org/api
@@ -879,3 +936,5 @@ Der Projektordner bleibt dadurch sauber und bekommt keine riesigen generierten O
 - ngrok Docker: https://ngrok.com/docs/using-ngrok-with/docker/
 - ngrok Docker Compose: https://ngrok.com/docs/using-ngrok-with/docker/compose
 - ngrok HTTP Endpoints: https://ngrok.com/docs/http
+- Docker Compose up: https://docs.docker.com/reference/cli/docker/compose/up/
+- Docker Compose down: https://docs.docker.com/reference/cli/docker/compose/down/
